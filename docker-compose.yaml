@@ -1,0 +1,11 @@
+services:
+  kufar-notifier:
+    build:
+      context: .
+      dockerfile: DockerFile
+
+    container_name: kufar-notifier
+
+    restart: unless-stopped
+
+    init: true
