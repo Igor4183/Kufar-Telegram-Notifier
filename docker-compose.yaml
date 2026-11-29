@@ -7,5 +7,7 @@ services:
     container_name: kufar-notifier
 
     restart: unless-stopped
+    volumes:
+      - ./data:/app/data
 
     init: true
