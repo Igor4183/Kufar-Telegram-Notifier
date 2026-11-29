@@ -2,6 +2,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
+# Нигде не подключена и наверное не будет.
 def notification_keyboard(ad_link: str, query_id: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
 
@@ -12,6 +13,3 @@ def notification_keyboard(ad_link: str, query_id: int) -> InlineKeyboardMarkup:
 
     builder.adjust(2)
     return builder.as_markup()
-
-
-# Нигде не подключена и наверное не будет.

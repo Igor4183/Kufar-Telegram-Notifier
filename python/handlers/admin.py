@@ -315,7 +315,7 @@ async def admin_log_last_5(callback: CallbackQuery):
 
     finally:
         if archive_path is not None:
-            archive_path.unlink(missing_ok=True)
+            log_manager.delete_archive(archive_path)
 
 
 @router.callback_query(Admin.log_format, F.data == "admin_log_today")
@@ -356,7 +356,7 @@ async def admin_log_today(callback: CallbackQuery):
 
     finally:
         if archive_path is not None:
-            archive_path.unlink(missing_ok=True)
+            log_manager.delete_archive(archive_path)
 
 
 @router.callback_query(Admin.log_format, F.data == "admin_log_all")
@@ -397,7 +397,7 @@ async def admin_log_all(callback: CallbackQuery):
 
     finally:
         if archive_path is not None:
-            archive_path.unlink(missing_ok=True)
+            log_manager.delete_archive(archive_path)
 
 
 @router.callback_query(

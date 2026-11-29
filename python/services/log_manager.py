@@ -55,3 +55,7 @@ class LogManager:
                 archive.write(log, log.name)
 
         return archive_path
+
+    def delete_archive(self, archive_path: Path) -> None:
+        if archive_path.exists() and archive_path.is_file():
+            archive_path.unlink()
