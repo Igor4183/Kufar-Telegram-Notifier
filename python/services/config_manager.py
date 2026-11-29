@@ -45,6 +45,8 @@ class ConfigManager:
             self.kufar_min_execution_time = config["constants"][
                 "kufar-min-execution-time"
             ]
+            self.backup_time = config["constants"]["backup-time"]
+            self.backup_livetime = config["constants"]["backup-livetime"]
         except Exception as exc:
             Logger.error(
                 None,

@@ -129,3 +129,6 @@ admin_logs/
 kufar_jsons/
 
 docs/
+
+###backups
+data/backups

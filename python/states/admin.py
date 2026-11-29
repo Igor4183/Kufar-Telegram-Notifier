@@ -8,3 +8,5 @@ class Admin(StatesGroup):
     limits = State()
     waiting_for_limits = State()
     log_format = State()
+    backups = State()
+    backup_restore_confirm = State()

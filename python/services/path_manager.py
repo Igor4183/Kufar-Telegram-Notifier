@@ -18,5 +18,7 @@ class PathManager:
         self.filters_path = self.data_dir / "filters.json"
         self.database_path = self.data_dir / "bot.db"
 
+        self.backups_path = self.data_dir / "backups"
+
     def create_directories(self):
         self.data_dir.mkdir(exist_ok=True)

@@ -22,11 +22,14 @@ async def main():
     async with aiohttp.ClientSession() as session:
         scheduler = Scheduler(bot, session)
         scheduler_task = asyncio.create_task(scheduler.run())
+        backup_task = asyncio.create_task(admin.backup_manager.run())
+
         try:
             await dp.start_polling(bot)
         finally:
             scheduler.stop()
             scheduler_task.cancel()
+            backup_task.cancel()
 
             try:
                 await scheduler_task

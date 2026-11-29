@@ -4,6 +4,7 @@ from aiogram.filters import Command, StateFilter
 from aiogram.types import Message, CallbackQuery, FSInputFile
 from aiogram.fsm.context import FSMContext
 
+from services.backup_manager import BackupManager
 from services.database import Database
 from services.config_manager import ConfigManager
 from services.user_manager import UserManager
@@ -14,14 +15,19 @@ from keyboards.admin import (
     admin_back_keyboard,
     admin_limits_keyboard,
     admin_log_format_keyboard,
+    admin_backups_keyboard,
+    admin_backup_restore_keyboard,
+    admin_backup_confirm_keyboard,
 )
 from states.admin import Admin
 from views.admin import update_admin_menu
+from datetime import datetime
 
 router = Router()
 
 database = Database()
 config_manager = ConfigManager()
+backup_manager = BackupManager()
 user_manager = UserManager(database)
 query_manager = QueryManager(database, config_manager)
 
@@ -406,6 +412,8 @@ async def admin_log_all(callback: CallbackQuery):
         Admin.queries,
         Admin.limits,
         Admin.log_format,
+        Admin.backups,
+        Admin.backup_restore_confirm,
     ),
     F.data == "admin_back",
 )
@@ -426,4 +434,221 @@ async def admin_back(callback: CallbackQuery, state: FSMContext):
         query_manager,
         config_manager,
         log_manager,
+    )
+
+
+@router.callback_query(Admin.main, F.data == "admin_backup")
+async def admin_backup(callback: CallbackQuery):
+    await callback.answer("Создаю резервную копию...")
+
+    try:
+        backup_path = await backup_manager.create_backup()
+        Logger.info(callback.from_user.id, f"Создан ручной бэкап: {backup_path}")
+
+        if isinstance(callback.message, Message):
+            await callback.message.answer(
+                f"✅ Резервная копия создана.\n" f"📁 {backup_path.name}"
+            )
+
+    except Exception as error:
+        Logger.error(callback.from_user.id, f"Ошибка ручного бэкапа: {error}")
+        if isinstance(callback.message, Message):
+            await callback.message.answer("❌ Не удалось создать резервную копию.")
+
+
+@router.callback_query(Admin.main, F.data == "admin_backups")
+async def admin_backups(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message):
+        return
+
+    await state.set_state(Admin.backups)
+
+    await callback.message.edit_text(
+        "💾 Управление резервными копиями",
+        reply_markup=admin_backups_keyboard(),
+    )
+
+
+@router.callback_query(Admin.backups, F.data == "admin_backup_list")
+async def admin_backup_list(callback: CallbackQuery):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message):
+        return
+
+    backups = backup_manager.get_backups()
+
+    if not backups:
+        await callback.message.answer("📂 Резервных копий пока нет.")
+        return
+
+    text = "📂 <b>Доступные резервные копии:</b>\n\n"
+
+    for i, backup in enumerate(backups, 1):
+        try:
+            date = datetime.strptime(backup.name, "%Y-%m-%d_%H-%M-%S_%f")
+            text += f"{i}. <code>{date:%d.%m.%Y %H:%M:%S}</code>\n"
+        except ValueError:
+            text += f"{i}. <code>{backup.name}</code>\n"
+
+    await callback.message.answer(text, parse_mode="HTML")
+
+
+@router.callback_query(Admin.backups, F.data == "admin_backup_create")
+async def admin_backup_create(callback: CallbackQuery):
+    await callback.answer("Создаю резервную копию...")
+
+    if not isinstance(callback.message, Message):
+        return
+
+    try:
+        backup_path = await backup_manager.create_backup()
+        Logger.info(callback.from_user.id, f"Создан ручной бэкап: {backup_path}")
+        await callback.message.answer(
+            f"✅ Резервная копия создана.\n📁 <code>{backup_path.name}</code>",
+            parse_mode="HTML",
+        )
+
+    except Exception as error:
+        Logger.error(callback.from_user.id, f"Ошибка ручного бэкапа: {error}")
+        await callback.message.answer("❌ Не удалось создать резервную копию.")
+
+
+@router.callback_query(
+    StateFilter(Admin.backups, Admin.backup_restore_confirm),
+    F.data == "admin_backups_menu",
+)
+async def admin_backups_menu(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message):
+        return
+
+    await state.set_state(Admin.backups)
+
+    await callback.message.edit_text(
+        "💾 Управление резервными копиями",
+        reply_markup=admin_backups_keyboard(),
+    )
+
+
+@router.callback_query(Admin.backups, F.data == "admin_backup_restore")
+async def admin_backup_restore(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message):
+        return
+
+    backups = backup_manager.get_backups()
+
+    if not backups:
+        await callback.message.answer("📂 Нет доступных бэкапов для восстановления.")
+        return
+
+    await callback.message.edit_text(
+        "♻️ Выбери резервную копию для восстановления:",
+        reply_markup=admin_backup_restore_keyboard([backup.name for backup in backups]),
+    )
+
+
+@router.callback_query(Admin.backups, F.data.startswith("admin_backup_select:"))
+async def admin_backup_select(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message) or callback.data is None:
+        return
+
+    backup_name = callback.data.split(":", 1)[1]
+
+    # Проверяем, что выбранная копия всё ещё существует.
+    if not any(backup.name == backup_name for backup in backup_manager.get_backups()):
+        await callback.message.answer("❌ Бэкап не найден.")
+        return
+
+    await state.update_data(backup_name=backup_name)
+    await state.set_state(Admin.backup_restore_confirm)
+
+    try:
+        date = datetime.strptime(backup_name, "%Y-%m-%d_%H-%M-%S_%f")
+        display_name = date.strftime("%d.%m.%Y %H:%M:%S")
+    except ValueError:
+        display_name = backup_name
+
+    await callback.message.edit_text(
+        "⚠️ <b>Подтверждение восстановления</b>\n\n"
+        f"Выбран бэкап: <code>{display_name}</code>\n\n"
+        "Текущая база данных и конфигурация будут заменены. "
+        "Перед этим будет автоматически создана резервная копия "
+        "текущего состояния.\n\n"
+        "Продолжить?",
+        reply_markup=admin_backup_confirm_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(
+    Admin.backup_restore_confirm,
+    F.data == "admin_backup_confirm",
+)
+async def admin_backup_confirm(callback: CallbackQuery, state: FSMContext):
+    await callback.answer("Восстанавливаю данные...")
+
+    if not isinstance(callback.message, Message):
+        return
+
+    data = await state.get_data()
+    backup_name = data.get("backup_name")
+
+    if not backup_name:
+        await callback.message.answer("❌ Не удалось определить выбранный бэкап.")
+        await state.set_state(Admin.backups)
+        return
+
+    try:
+        rollback_path = await backup_manager.restore_backup(backup_name)
+
+        Logger.info(
+            callback.from_user.id,
+            f"Выполнено восстановление из {backup_name}. "
+            f"Резервная копия предыдущего состояния: {rollback_path.name}",
+        )
+
+        await state.set_state(Admin.backups)
+
+        await callback.message.edit_text(
+            "✅ <b>Восстановление завершено!</b>\n\n"
+            f"Восстановлена копия: <code>{backup_name}</code>\n"
+            f"Предыдущее состояние сохранено: <code>{rollback_path.name}</code>\n\n"
+            "🔄 Теперь перезапусти Docker-контейнер, "
+            "чтобы загрузить восстановленную конфигурацию.",
+            reply_markup=admin_backups_keyboard(),
+            parse_mode="HTML",
+        )
+
+    except Exception as error:
+        Logger.error(
+            callback.from_user.id,
+            f"Ошибка восстановления бэкапа {backup_name}: {error}",
+        )
+
+        await state.set_state(Admin.backups)
+
+        await callback.message.answer(
+            "❌ Не удалось восстановить бэкап. " "Проверь логи для подробностей."
+        )
+
+
+@router.callback_query(Admin.backup_restore_confirm, F.data == "admin_backup_cancel")
+async def admin_backup_cancel(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+
+    if not isinstance(callback.message, Message):
+        return
+
+    await state.set_state(Admin.backups)
+    await state.update_data(backup_name=None)
+    await callback.message.edit_text(
+        "💾 Управление резервными копиями", reply_markup=admin_backups_keyboard()
     )
