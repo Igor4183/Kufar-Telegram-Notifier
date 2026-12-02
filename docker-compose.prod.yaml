@@ -1,0 +1,12 @@
+services:
+  kufar-notifier:
+    image: ghcr.io/Igor4183/Kufar-Telegram-Notifier:${IMAGE_TAG}
+
+    container_name: kufar-notifier
+
+    restart: unless-stopped
+
+    volumes:
+      - ./data:/app/data
+
+    init: true

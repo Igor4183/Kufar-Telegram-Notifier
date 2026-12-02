@@ -4,9 +4,12 @@ services:
       context: .
       dockerfile: DockerFile
 
+    image: kufar-notifier:local
+
     container_name: kufar-notifier
 
     restart: unless-stopped
+    
     volumes:
       - ./data:/app/data
 

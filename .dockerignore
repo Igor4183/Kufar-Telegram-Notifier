@@ -1,11 +1,24 @@
 .git
+.github
 .gitignore
 
-**/venv/
-**/__pycache__/
-**/*.pyc
+__pycache__/
+*.py[cod]
+*.pyo
 
-.env
-**/.env
+.venv/
+venv/
+env/
 
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+.idea/
 .vscode/
+
+.DS_Store
+
+*.log
+
+data/
