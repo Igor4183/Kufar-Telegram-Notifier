@@ -7,6 +7,12 @@ on:
       - main
 
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy to production?
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -48,13 +54,23 @@ jobs:
   deploy:
     name: Production deployment
     needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
     runs-on: ubuntu-latest
 
     environment:
       name: production
 
     steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+
       - name: Deploy to server
-        run: |
-          echo "Deploying ${{ github.sha }}"
-          # Здесь позже добавим SSH и вызов deploy.sh
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          script: |
+            ~/projects/Kufar-Telegram-Notifier/deploy.sh

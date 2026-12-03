@@ -1,6 +1,6 @@
 services:
   kufar-notifier:
-    image: ghcr.io/Igor4183/Kufar-Telegram-Notifier:${IMAGE_TAG}
+    image: ghcr.io/igor4183/kufar-telegram-notifier:latest
 
     container_name: kufar-notifier
 
