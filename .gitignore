@@ -130,5 +130,6 @@ kufar_jsons/
 
 docs/
 
-###backups
+###data
 data/backups
+config.json
