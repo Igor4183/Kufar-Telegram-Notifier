@@ -12,6 +12,7 @@
         "kufar-timeout": 5,
         "kufar-min-execution-time": 3,
         "backup-time": 180,
-        "backup-livetime": 30
+        "backup-livetime": 30,
+        "save-kufar-jsons": false
     }
 }

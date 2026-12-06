@@ -47,6 +47,7 @@ class ConfigManager:
             ]
             self.backup_time = config["constants"]["backup-time"]
             self.backup_livetime = config["constants"]["backup-livetime"]
+            self.save_kufar_jsons = config["constants"]["save-kufar-jsons"]
         except Exception as exc:
             Logger.error(
                 None,

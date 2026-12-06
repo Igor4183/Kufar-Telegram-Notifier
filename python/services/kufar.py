@@ -40,8 +40,9 @@ class KufarService:
             json_id = get_next_kufar_json_id()
             json_path = self.path_manager.kufar_jsons / f"{json_id}.json"
 
-            with json_path.open("w", encoding="utf-8") as file:
-                json.dump(data, file, ensure_ascii=False, indent=4)
+            if self.config_manager.save_kufar_jsons:
+                with json_path.open("w", encoding="utf-8") as file:
+                    json.dump(data, file, ensure_ascii=False, indent=4)
 
             if "error" in data:
                 Logger.warning(
