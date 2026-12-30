@@ -2,7 +2,6 @@ import asyncio
 import heapq
 import time
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
 
 import aiohttp
 from aiogram import Bot
@@ -27,7 +26,6 @@ class Job:
     failures: int = 0
 
     def schedule(self, started: float, failed: bool):
-        self.last_start = started
         self.failures = min(self.failures + 1, 5) if failed else 0
         # No immediate retry loop, even when the response took longer than delay.
         interval = self.delay
@@ -39,31 +37,19 @@ class Job:
             self.due += (int((now - self.due) // interval) + 1) * interval
 
 
-def retry_after(value: str | None) -> float:
-    if value:
-        try:
-            if value.isdecimal():
-                return float(int(value))
-            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
-        except (ValueError, TypeError, OverflowError):
-            pass
-    return 0
-
 
 class Scheduler:
     def __init__(self, bot: Bot, session: aiohttp.ClientSession):
         self.config = ConfigManager()
         self.query_manager = QueryManager(Database(), self.config)
         self.kufar_service = KufarService(session)
-        self.notification_service = NotificationService(bot)
+        self.notification_service = NotificationService(bot, self.kufar_service)
         self.notifications: asyncio.Queue[tuple[Query, list[Ad]]] = asyncio.Queue(maxsize=256)
         self.jobs: dict[int, Job] = {}
         # A single heap entry per distinct HTTP request.
         self.groups: dict[str, list[Job]] = {}
         self.queue: list[tuple[float, int, str]] = []
         self.version = object()
-        self.last_start = float("-inf")
-        self.blocked_until = 0.0
         self.stopped = asyncio.Event()
 
     def refresh(self):
@@ -127,7 +113,6 @@ class Scheduler:
 
     async def _poll(self, url: str):
         started = time.monotonic()
-        self.last_start = started
         batch = [
             job for job in self.groups[url]
             if job.due <= started or (not job.failures and job.due - job.window <= started)
@@ -140,9 +125,6 @@ class Scheduler:
             ads = await self.kufar_service.get_ads(batch[0].query)
         except aiohttp.ClientResponseError as error:
             failed = error.status in (408, 429) or error.status >= 500
-            if error.status == 429:
-                pause = retry_after((error.headers or {}).get("Retry-After"))
-                self.blocked_until = time.monotonic() + pause
             Logger.warning(None, f"Kufar query-id={ids}: HTTP {error.status}")
         except (asyncio.TimeoutError, aiohttp.ClientError) as error:
             failed = True
@@ -154,10 +136,11 @@ class Scheduler:
             elapsed = time.monotonic() - started
             Logger.info(None, f"Kufar query-id={ids}: объявлений {len(ads)}, {elapsed:.2f} с")
 
+        started = max(started, self.kufar_service.last_search_start)
         for job in batch:
             job.schedule(started, failed)
             if failed:
-                wait = max(self.blocked_until, job.due) - time.monotonic()
+                wait = max(self.kufar_service.next_request_at, job.due) - time.monotonic()
                 Logger.warning(None, f"query-id={job.query.query_id}: следующая попытка через {wait:.1f} с")
         heapq.heappush(self.queue, self._entry(url))
         if ads:
@@ -175,8 +158,7 @@ class Scheduler:
                 wait = 1.0
                 if self.queue:
                     due, _, url = self.queue[0]
-                    earliest = self.last_start + self.config.kufar_min_execution_time
-                    wait = max(due, earliest, self.blocked_until) - time.monotonic()
+                    wait = max(due, self.kufar_service.next_request_at) - time.monotonic()
                     if wait <= 0:
                         heapq.heappop(self.queue)
                         await self._poll(url)

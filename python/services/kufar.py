@@ -1,6 +1,8 @@
 import asyncio
 import json
 import os
+import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from threading import Lock
 
@@ -53,6 +55,17 @@ class JsonArchive:
                 return number
 
 
+def retry_after(value: str | None) -> float:
+    if value:
+        try:
+            if value.isdecimal():
+                return float(int(value))
+            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return 0
+
+
 class KufarService:
     def __init__(self, session: aiohttp.ClientSession):
         self.session = session
@@ -60,11 +73,36 @@ class KufarService:
         self.archive = JsonArchive(PathManager().kufar_jsons)
         self.url_builder = UrlBuilder(self.config_manager)
         self.ad_parser = AdParser()
+        self.request_lock = asyncio.Lock()
+        self.last_start = float("-inf")
+        self.last_search_start = float("-inf")
+        self.blocked_until = 0.0
 
-    async def _fetch(self, url: str, context: str) -> tuple[dict, int | None]:
-        async with self.session.get(url, timeout=self.config_manager.kufar_timeout_api) as response:
-            response.raise_for_status()
-            data = await response.json()
+    @property
+    def next_request_at(self) -> float:
+        return max(
+            self.last_start + self.config_manager.kufar_min_execution_time,
+            self.blocked_until,
+        )
+
+    async def _fetch(self, url: str, context: str, *, search: bool = False) -> tuple[dict, int | None]:
+        # Search and item requests share the same pacing and HTTP 429 cooldown.
+        async with self.request_lock:
+            while (wait := self.next_request_at - time.monotonic()) > 0:
+                await asyncio.sleep(min(wait, 1))
+            self.last_start = time.monotonic()
+            if search:
+                self.last_search_start = self.last_start
+            try:
+                async with self.session.get(url, timeout=self.config_manager.kufar_timeout_api) as response:
+                    response.raise_for_status()
+                    data = await response.json()
+            except aiohttp.ClientResponseError as error:
+                if error.status == 429:
+                    pause = max(5, retry_after((error.headers or {}).get("Retry-After")))
+                    self.blocked_until = time.monotonic() + pause
+                    Logger.warning(None, f"Kufar HTTP 429: общая пауза {pause:.1f} с")
+                raise
 
         if not isinstance(data, dict):
             raise ValueError("Invalid Kufar response")
@@ -81,7 +119,7 @@ class KufarService:
 
     async def get_ads(self, query: Query) -> list[Ad]:
         url = self.url_builder.build_url(query)
-        data, json_id = await self._fetch(url, f"query-id={query.query_id}")
+        data, json_id = await self._fetch(url, f"query-id={query.query_id}", search=True)
         return self.ad_parser.get_ads(data, json_id)
 
     async def get_ad_by_id(self, ad_id: int) -> Ad | None:
@@ -89,6 +127,8 @@ class KufarService:
         try:
             data, json_id = await self._fetch(url, f"ad_id={ad_id}")
             ad = self.ad_parser.parse_ad(data["result"], json_id)
+            if ad.ad_id != ad_id:
+                raise ValueError("Kufar returned a different ad_id")
         except aiohttp.ClientResponseError as error:
             Logger.warning(None, f"ad_id={ad_id}: HTTP {error.status}")
             if error.status == 404:
