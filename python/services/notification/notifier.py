@@ -1,14 +1,23 @@
+import re
 from collections import OrderedDict
 from dataclasses import replace
 from time import monotonic
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InputMediaPhoto, MediaUnion
 from services.models import Ad, Query
 from services.kufar import KufarService
 from services.notification import NotificationFormatter
 from services.cache_manager import CacheManager
+from services.notification.formatter import shorten
 from utils.logger import Logger
+
+
+def telegram_error(error: TelegramBadRequest) -> str:
+    reason = " ".join(error.message.split())
+    reason = re.sub(r"https?://\S+|\d{5,}:[\w-]{20,}", "[скрыто]", reason)
+    return f"{type(error.method).__name__}: {reason[:300]}"
 
 
 class NotificationService:
@@ -34,6 +43,11 @@ class NotificationService:
                 enriched = await self._with_description(ad)
                 if enriched is not None:
                     await self._send_ad(query, enriched)
+            except TelegramBadRequest as error:
+                Logger.error(
+                    query.chat_id,
+                    f"Отправка query-id={query.query_id}, ad_id={ad.ad_id}: {telegram_error(error)}",
+                )
             except Exception as error:
                 Logger.error(
                     query.chat_id,
@@ -67,6 +81,45 @@ class NotificationService:
 
     async def _send_ad(self, query: Query, ad: Ad) -> None:
         text = self.notification_formatter.format_ad(ad, query)
+        context = f"query-id={query.query_id}, ad_id={ad.ad_id}"
+        try:
+            await self._send_formatted(query, ad, text)
+        except TelegramBadRequest as error:
+            reason = error.message.lower()
+            formatting = any(key in reason for key in (
+                "parse entities", "parse message text", "caption is too long",
+                "message is too long", "entity bounds", "unsupported start tag",
+                "wrong http url", "can't parse url",
+            ))
+            media_error = ad.images and any(key in reason for key in (
+                "failed to get http url content", "wrong file identifier",
+                "wrong type of the web page content", "webpage_curl_failed",
+                "webpage_media_empty", "photo_invalid", "photo must be non-empty",
+                "image_process_failed", "media_empty", "failed to send message #",
+                "can't use file of type", "there is no photo", "invalid file",
+            ))
+            if not (formatting or media_error):
+                raise
+            Logger.warning(
+                query.chat_id,
+                f"{context}: {telegram_error(error)}. Повтор текстом без фото",
+            )
+            if formatting:
+                title = shorten(ad.title or "Объявление", 180)
+                price = f"{int(ad.price_byn or 0) / 100:.2f} BYN"
+                body = shorten((ad.body or ad.body_short or "").strip(), 3000)
+                text = f"{title}\n{price}\n{body}\nhttps://www.kufar.by/item/{ad.ad_id}"
+            await self.bot.send_message(
+                chat_id=query.chat_id, text=text,
+                parse_mode=None if formatting else "HTML",
+                disable_web_page_preview=True,
+            )
+
+        Logger.info(query.chat_id, f"Отправлено query-id={query.query_id}, ad_id={ad.ad_id}")
+        self.cache_manager.save_ad(ad, query.query_id)
+        self.cache_manager.save_cached_data(query.chat_id, ad.ad_id)
+
+    async def _send_formatted(self, query: Query, ad: Ad, text: str) -> None:
         if not ad.images:
             await self.bot.send_message(
                 chat_id=query.chat_id, text=text, parse_mode="HTML"
@@ -84,7 +137,3 @@ class NotificationService:
             for image in ad.images[1:10]:  # first 10 pictures
                 media.append(InputMediaPhoto(media=image.url))
             await self.bot.send_media_group(chat_id=query.chat_id, media=media)
-
-        Logger.info(query.chat_id, f"Отправлено query-id={query.query_id}, ad_id={ad.ad_id}")
-        self.cache_manager.save_ad(ad, query.query_id)
-        self.cache_manager.save_cached_data(query.chat_id, ad.ad_id)
