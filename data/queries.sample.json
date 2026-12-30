@@ -1,0 +1,42 @@
+[
+    {
+        "query-id": 1,
+        "chat-id": 100000001,
+        "enabled": false,
+        "tag": "Garmin Forerunner 965"
+    },
+    {
+        "query-id": 2,
+        "chat-id": 100000002,
+        "enabled": false,
+        "tag": "Garmin Forerunner 965",
+        "delay": 60,
+        "merge-window": 3
+    },
+    {
+        "query-id": 3,
+        "chat-id": 100000001,
+        "enabled": false,
+        "tag": "iPhone 15",
+        "only-title-search": true,
+        "language": "ru",
+        "region": 7,
+        "sub-category": 17010,
+        "price": {
+            "min": 800,
+            "max": 1800
+        },
+        "only-with-photos": true,
+        "kufar-delivery-required": true,
+        "sort-type": 2,
+        "limit": 10,
+        "merge-window": 0
+    },
+    {
+        "query-id": 4,
+        "chat-id": 100000001,
+        "enabled": false,
+        "url": "query=ThinkPad%20T14&lang=ru&size=10&oph=1",
+        "delay": 180
+    }
+]

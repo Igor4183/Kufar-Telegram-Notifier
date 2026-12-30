@@ -133,3 +133,5 @@ docs/
 ###data
 data/backups
 config.json
+
+/data/queries.json

@@ -4,7 +4,6 @@ import aiohttp
 from aiogram import Bot, Dispatcher
 from handlers import start, settings, feedback, admin
 from services.config_manager import ConfigManager
-from utils.logger import Logger
 from services.scheduler import Scheduler
 
 
@@ -19,18 +18,19 @@ async def main():
     dp.include_router(feedback.router)
     dp.include_router(admin.router)
 
-    async with aiohttp.ClientSession() as session:
+    async with bot, aiohttp.ClientSession() as session:
         scheduler = Scheduler(bot, session)
         scheduler_task = asyncio.create_task(scheduler.run())
         backup_task = asyncio.create_task(admin.backup_manager.run())
 
         try:
-            await dp.start_polling(bot)
+            await dp.start_polling(bot, close_bot_session=False)
         finally:
             scheduler.stop()
             scheduler_task.cancel()
             backup_task.cancel()
 
+            await asyncio.gather(backup_task, return_exceptions=True)
             try:
                 await scheduler_task
             except asyncio.CancelledError:

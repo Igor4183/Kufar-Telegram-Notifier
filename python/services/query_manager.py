@@ -1,10 +1,13 @@
+import fcntl
+import json
+import os
+from tempfile import NamedTemporaryFile
+
 from services.database import Database
-from services.config_manager import ConfigManager
+from services.config_manager import ConfigManager, seconds
 from services.path_manager import PathManager
 from utils.logger import Logger
 from services.models import Query
-import json
-import fcntl
 
 
 class QueryManager:
@@ -12,22 +15,33 @@ class QueryManager:
         self.path = PathManager().queries_path
         self.database = database
         self.config_manager = config_manager
+        if not self.path.exists():
+            try:
+                with self.path.open("x", encoding="utf-8") as file:
+                    file.write("[]\n")
+                Logger.info(None, "Создан пустой queries.json")
+            except FileExistsError:
+                pass  # Another process initialized the file first.
 
     def _load_queries(self) -> list:
         with open(self.path, "r", encoding="utf-8") as file:
             fcntl.flock(file, fcntl.LOCK_SH)
             config = json.load(file)
+            if not isinstance(config, list):
+                raise ValueError("queries.json must contain a list")
             fcntl.flock(file, fcntl.LOCK_UN)
             return config
 
     def _save_queries(self, config) -> None:
-        with open(self.path, "r+", encoding="utf-8") as file:
-            fcntl.flock(file, fcntl.LOCK_EX)
-            file.seek(0)
-            file.truncate()
-            json.dump(config, file, ensure_ascii=False, indent=4)
-            file.flush()
-            fcntl.flock(file, fcntl.LOCK_UN)
+        with NamedTemporaryFile("w", dir=self.path.parent, encoding="utf-8", delete=False) as file:
+            try:
+                json.dump(config, file, ensure_ascii=False, indent=4)
+                file.flush()
+                os.chmod(file.name, self.path.stat().st_mode & 0o777)
+                os.replace(file.name, self.path)
+            finally:
+                if os.path.exists(file.name):
+                    os.unlink(file.name)
 
     def get_all_query_limits(self) -> list[tuple[int, int]]:
         return self.database.execute(
@@ -86,13 +100,19 @@ class QueryManager:
         return None
 
     def _build_query(self, query: dict) -> Query:
+        if type(query.get("enabled", True)) is not bool:
+            raise ValueError("enabled must be a boolean")
         price = query.get("price", {})
 
         return Query(
             chat_id=query["chat-id"],
             tag=query.get("tag"),
             query_id=query.get("query-id", 0),
-            delay=query.get("delay", self.config_manager.default_delay),
+            delay=seconds(query["delay"], "delay") if "delay" in query else None,
+            merge_window=(
+                seconds(query["merge-window"], "merge-window", allow_zero=True)
+                if "merge-window" in query else None
+            ),
             limit=query.get("limit", self.config_manager.default_limit),
             start_time=query.get("start-time"),
             only_title_search=query.get("only-title-search", False),
@@ -126,7 +146,6 @@ class QueryManager:
             "tag": query.tag,
             "limit": query.limit,
             "start-time": query.start_time,
-            "delay": query.delay,
             "only-title-search": query.only_title_search,
             "language": query.language,
             "currency": query.currency,
@@ -146,6 +165,11 @@ class QueryManager:
             "url": query.url,
             "enabled": query.enabled,
         }
+
+        if query.delay is not None:
+            result["delay"] = query.delay
+        if query.merge_window is not None:
+            result["merge-window"] = query.merge_window
 
         if query.price_min is not None or query.price_max is not None:
             result["price"] = {

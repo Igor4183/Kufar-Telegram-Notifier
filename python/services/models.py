@@ -7,7 +7,7 @@ from typing import Any
 class Ad:
     account_id: str
     ad_id: int
-    json_id: int
+    json_id: int | None
     ad_link: str | None
     type: str | None
     subject: str | None
@@ -91,7 +91,8 @@ class Query:
     chat_id: int
     tag: str | None = None
     query_id: int = -1
-    delay: int = 0
+    delay: int | None = None
+    merge_window: int | None = None
     limit: int | None = None
     start_time: int | None = None
     only_title_search: bool = False

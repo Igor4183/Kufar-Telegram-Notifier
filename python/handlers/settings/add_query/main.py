@@ -58,7 +58,6 @@ async def process_query(message: Message, state: FSMContext):
         query = Query(
             chat_id=message.chat.id,
             tag=message.text,
-            delay=config_manager.default_delay,
             limit=config_manager.default_limit,
             start_time=int(time.time()),
         )

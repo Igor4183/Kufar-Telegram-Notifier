@@ -145,7 +145,7 @@ def get_query_text(query: Query) -> str:
         f"query_id: {query.query_id}",
         f"limit: {query.limit}",
         f"start-time: {query.start_time}",
-        f"delay: {query.delay}",
+        f"delay: {query.delay if query.delay is not None else config_manager.default_delay}",
         f"chat-id: {query.chat_id}",
         f"enabled: {query.enabled}",
     ]
